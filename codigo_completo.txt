@@ -1,0 +1,3144 @@
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\app\(dashboard)\layout.tsx =====
+import { redirect } from 'next/navigation'
+import { createClient } from '@/lib/supabase/server'
+
+export default async function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  const supabase = await createClient()
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) {
+    redirect('/login')
+  }
+
+  return <>{children}</>
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\app\(dashboard)\page.tsx =====
+'use client'
+
+import { useEffect, useState } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { useRouter } from 'next/navigation'
+import Header from '@/components/layout/Header'
+import ContasPanel from '@/components/panels/ContasPanel'
+import DividasPanel from '@/components/panels/DividasPanel'
+import MetasPanel from '@/components/panels/MetasPanel'
+import ConfigModal from '@/components/modals/ConfigModal'
+import ContaModal from '@/components/modals/ContaModal'
+import DayEntryModal from '@/components/modals/DayEntryModal'
+import CalendarGrid from '@/components/calendar/CalendarGrid'
+import { useContas } from '@/hooks/useContas'
+import { useDividas } from '@/hooks/useDividas'
+import { useMetas } from '@/hooks/useMetas'
+import { useConfiguracoes } from '@/hooks/useConfiguracoes'
+import { useRegistrosDiarios } from '@/hooks/useRegistrosDiarios'
+import { useCalendario } from '@/hooks/useCalendario'
+import { Conta } from '@/lib/types'
+import { getContasDoDia } from '@/lib/calculations/metaDiaria'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+
+export default function DashboardPage() {
+  const router = useRouter()
+  const [email, setEmail] = useState('')
+  const [configAberto, setConfigAberto] = useState(false)
+  const [dataModal, setDataModal] = useState<string | null>(null)
+  const [contaParaEditar, setContaParaEditar] = useState<Conta | null>(null)
+  const [contaModalAberto, setContaModalAberto] = useState(false)
+
+  const { contas, carregando: carregandoContas, criar: criarConta, atualizar: atualizarConta, reordenar: reordenarContas, excluir: excluirConta } = useContas()
+  const { dividas, carregando: carregandoDividas, criar: criarDivida, atualizar: atualizarDivida, excluir: excluirDivida } = useDividas()
+  const { metas, carregando: carregandoMetas, criar: criarMeta, atualizar: atualizarMeta, excluir: excluirMeta } = useMetas()
+  const { config, carregando: carregandoConfig, salvar: salvarConfig } = useConfiguracoes()
+  const { registros, carregando: carregandoRegistros, salvarRegistro, getRegistroPorData } = useRegistrosDiarios()
+
+  const {
+    ano, mes, nomeMes,
+    dias, diasSemanaHeader, offsetInicio,
+    resumo, metaContas,
+    irParaMesAnterior, irParaProximoMes, irParaHoje,
+  } = useCalendario({
+    config,
+    contas,
+    excecoes: [],
+    registros,
+  })
+
+  useEffect(() => {
+    const supabase = createClient()
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) { router.push('/login'); return }
+      setEmail(user.email ?? '')
+    })
+  }, [router])
+
+  const carregando = carregandoContas || carregandoDividas || carregandoMetas || carregandoConfig || carregandoRegistros
+
+  if (carregando) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <p className="text-gray-400 text-sm">Carregando...</p>
+      </div>
+    )
+  }
+
+  // Contas previstas para o dia selecionado no modal
+  const contasDoDiaModal = dataModal
+    ? getContasDoDia(new Date(dataModal + 'T00:00:00'), metaContas)
+    : []
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <Header
+        email={email}
+        alertas={0}
+        onAbrirConfig={() => setConfigAberto(true)}
+      />
+
+      <div className="max-w-7xl mx-auto px-4 py-6">
+        <div className="flex gap-4">
+
+          {/* Área principal — calendário */}
+          <div className="flex-1 min-w-0">
+            <div className="bg-white rounded-2xl border border-gray-200 p-5">
+
+              {/* Cabeçalho do calendário */}
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={irParaMesAnterior}
+                    className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500 hover:text-gray-700 transition"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <h2 className="text-base font-semibold text-gray-900">
+                    {nomeMes} {ano}
+                  </h2>
+                  <button
+                    onClick={irParaProximoMes}
+                    className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500 hover:text-gray-700 transition"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                  <button
+                    onClick={irParaHoje}
+                    className="text-xs text-emerald-600 hover:text-emerald-700 font-medium px-2 py-1 rounded-lg hover:bg-emerald-50 transition"
+                  >
+                    Hoje
+                  </button>
+                </div>
+              </div>
+
+              {/* Resumo do mês */}
+              <div className="grid grid-cols-4 gap-3 mb-5">
+                <div className="bg-gray-50 rounded-xl p-3">
+                  <p className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Meta total</p>
+                  <p className="text-sm font-bold text-gray-900">
+                    R$ {resumo.metaTotal.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}
+                  </p>
+                </div>
+                <div className="bg-emerald-50 rounded-xl p-3">
+                  <p className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Acumulado</p>
+                  <p className="text-sm font-bold text-emerald-700">
+                    R$ {resumo.acumulado.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}
+                  </p>
+                </div>
+                <div className="bg-amber-50 rounded-xl p-3">
+                  <p className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Faltam</p>
+                  <p className="text-sm font-bold text-amber-700">
+                    R$ {resumo.faltam.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}
+                  </p>
+                </div>
+                <div className="bg-blue-50 rounded-xl p-3">
+                  <p className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Por dia útil</p>
+                  <p className="text-sm font-bold text-blue-700">
+                    R$ {resumo.metaPorDiaRestante.toLocaleString('pt-BR', { minimumFractionDigits: 0 })}
+                  </p>
+                </div>
+              </div>
+
+              {/* Grade do calendário */}
+              <CalendarGrid
+                dias={dias}
+                diasSemanaHeader={diasSemanaHeader}
+                offsetInicio={offsetInicio}
+                metaContas={metaContas}
+                onClickDia={(iso) => setDataModal(iso)}
+              />
+
+            </div>
+          </div>
+
+          {/* Sidebar */}
+          <div className="w-72 shrink-0 flex flex-col gap-4">
+            <ContasPanel
+              contas={contas}
+              onCriar={() => {
+                setContaParaEditar(null)
+                setContaModalAberto(true)
+              }}
+              onAtualizar={(conta) => {
+                setContaParaEditar(conta)
+                setContaModalAberto(true)
+              }}
+              onExcluir={(id) => excluirConta(id)}
+              onReordenar={reordenarContas}
+            />
+            <DividasPanel
+              dividas={dividas}
+              onCriar={criarDivida}
+              onAtualizar={atualizarDivida}
+              onExcluir={excluirDivida}
+            />
+            <MetasPanel
+              metas={metas}
+              onCriar={criarMeta}
+              onAtualizar={atualizarMeta}
+              onExcluir={excluirMeta}
+            />
+            <div className="bg-white rounded-2xl border border-gray-200 p-5">
+              <p className="text-gray-400 text-sm">Alertas — em construção</p>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <ConfigModal
+        aberto={configAberto}
+        onFechar={() => setConfigAberto(false)}
+        onSalvar={salvarConfig}
+        config={config}
+      />
+
+      {contaModalAberto && (
+        <ContaModal
+          aberto={contaModalAberto}
+          onFechar={() => { setContaModalAberto(false); setContaParaEditar(null) }}
+          onSalvar={async (dados) => {
+            if (contaParaEditar) {
+              await atualizarConta(contaParaEditar.id, dados)
+            } else {
+              await criarConta(dados)
+            }
+            setContaModalAberto(false)
+            setContaParaEditar(null)
+          }}
+          conta={contaParaEditar ?? undefined}
+        />
+      )}
+
+      {dataModal && (
+        <DayEntryModal
+          aberto={true}
+          onFechar={() => setDataModal(null)}
+          onSalvar={salvarRegistro}
+          data={dataModal}
+          registroExistente={getRegistroPorData(dataModal)}
+          contasDoDia={contasDoDiaModal}
+        />
+      )}
+    </div>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\app\login\page.tsx =====
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
+
+export default function LoginPage() {
+  const router = useRouter()
+  const [email, setEmail] = useState('')
+  const [senha, setSenha] = useState('')
+  const [erro, setErro] = useState('')
+  const [carregando, setCarregando] = useState(false)
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault()
+    setErro('')
+    setCarregando(true)
+
+    const supabase = createClient()
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password: senha,
+    })
+
+    if (error) {
+      setErro('E-mail ou senha incorretos.')
+      setCarregando(false)
+      return
+    }
+
+    router.push('/')
+    router.refresh()
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+      <div className="w-full max-w-sm">
+
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-emerald-600 mb-4">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="white">
+              <path d="M12 2C10.34 2 9 3.34 9 5v1H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2V5c0-1.66-1.34-3-3-3zm0 1.5c.83 0 1.5.67 1.5 1.5v1h-3V5c0-.83.67-1.5 1.5-1.5zM8 11.5a.75.75 0 0 1 .75-.75h6.5a.75.75 0 0 1 0 1.5h-6.5A.75.75 0 0 1 8 11.5zm0 3a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5h-4.5A.75.75 0 0 1 8 14.5z"/>
+            </svg>
+          </div>
+          <h1 className="text-2xl font-semibold text-gray-900">Rota do Dia</h1>
+          <p className="text-sm text-gray-500 mt-1">Controle financeiro pessoal</p>
+        </div>
+
+        <form onSubmit={handleLogin} className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              E-mail
+            </label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              placeholder="seu@email.com"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Senha
+            </label>
+            <input
+              type="password"
+              value={senha}
+              onChange={(e) => setSenha(e.target.value)}
+              required
+              placeholder="••••••••"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          {erro && (
+            <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {erro}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={carregando}
+            className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white font-medium py-2.5 rounded-lg text-sm transition"
+          >
+            {carregando ? 'Entrando...' : 'Entrar'}
+          </button>
+        </form>
+
+      </div>
+    </div>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\app\globals.css =====
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+}
+
+html,
+body {
+  max-width: 100vw;
+  overflow-x: hidden;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\app\layout.tsx =====
+import type { Metadata } from 'next'
+import './globals.css'
+
+export const metadata: Metadata = {
+  title: 'Rota do Dia',
+  description: 'Controle financeiro para motorista de app',
+}
+
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  return (
+    <html lang="pt-BR">
+      <body>{children}</body>
+    </html>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\calendar\CalendarGrid.tsx =====
+'use client'
+
+import { DiaCalendario, MetaConta, toISO } from '@/lib/calculations/metaDiaria'
+import { RegistroDiario } from '@/lib/types'
+
+interface DiaComRegistro extends DiaCalendario {
+  registro?: RegistroDiario
+}
+
+interface CalendarGridProps {
+  dias: DiaComRegistro[]
+  diasSemanaHeader: string[]
+  offsetInicio: number
+  metaContas: MetaConta[]
+  onClickDia: (iso: string) => void
+}
+
+function formatarMoeda(valor: number): string {
+  return valor.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+}
+
+const MAX_BARRAS = 3
+
+export default function CalendarGrid({
+  dias,
+  diasSemanaHeader,
+  offsetInicio,
+  metaContas,
+  onClickDia,
+}: CalendarGridProps) {
+  if (dias.length === 0) return null
+
+  const totalCelulas = offsetInicio + dias.length
+  const totalLinhas = Math.ceil(totalCelulas / 7)
+
+  // Monta mapa ISO -> barras, deduplicando a mesma conta que aparece em dois períodos
+  const barrasPorIso: Record<string, { cor: string; contaId: string; isPast: boolean }[]> = {}
+
+  metaContas.forEach(meta => {
+    const cor = (meta.conta as any).cor ?? '#10b981'
+    meta.diasUteis.forEach(d => {
+      const iso = toISO(d)
+      if (!barrasPorIso[iso]) barrasPorIso[iso] = []
+      const jaExiste = barrasPorIso[iso].some(b => b.contaId === meta.conta.id)
+      if (!jaExiste) {
+        barrasPorIso[iso].push({ cor, contaId: meta.conta.id, isPast: false })
+      }
+    })
+  })
+
+  dias.forEach(d => {
+    const barras = barrasPorIso[d.iso]
+    if (barras) barras.forEach(b => { b.isPast = d.isPassado })
+  })
+
+  return (
+    <div className="border border-gray-200 rounded-lg overflow-hidden">
+      <div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
+        {diasSemanaHeader.map(d => (
+          <div key={d} className="text-center text-xs font-medium text-gray-500 py-2 border-r border-gray-200 last:border-r-0">
+            {d}
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-7">
+        {Array.from({ length: offsetInicio }).map((_, i) => (
+          <div key={`offset-${i}`} className="border-r border-b border-gray-100 bg-gray-50 h-20" />
+        ))}
+
+        {dias.map((dia, i) => {
+          const posicao = i + offsetInicio
+          const isUltimaColuna = posicao % 7 === 6
+          const isUltimaLinha = Math.floor(posicao / 7) === totalLinhas - 1
+          const coluna = posicao % 7
+
+          const barras = barrasPorIso[dia.iso] ?? []
+          const barrasVisiveis = barras.slice(0, MAX_BARRAS)
+          const excesso = barras.length > MAX_BARRAS ? barras.length - MAX_BARRAS : 0
+
+          const barrasComBordas = barrasVisiveis.map(barra => {
+            const isoPrev = coluna === 0 ? null : (dias[i - 1]?.iso ?? null)
+            const isoNext = isUltimaColuna ? null : (dias[i + 1]?.iso ?? null)
+            const temPrev = isoPrev ? (barrasPorIso[isoPrev] ?? []).some(b => b.contaId === barra.contaId) : false
+            const temNext = isoNext ? (barrasPorIso[isoNext] ?? []).some(b => b.contaId === barra.contaId) : false
+            return { ...barra, isInicio: !temPrev, isFim: !temNext }
+          })
+
+          return (
+            <DiaCell
+              key={dia.iso}
+              dia={dia}
+              barras={barrasComBordas}
+              excesso={excesso}
+              isUltimaColuna={isUltimaColuna}
+              isUltimaLinha={isUltimaLinha}
+              onClick={() => onClickDia(dia.iso)}
+            />
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function DiaCell({
+  dia,
+  barras,
+  excesso,
+  isUltimaColuna,
+  isUltimaLinha,
+  onClick,
+}: {
+  dia: DiaComRegistro
+  barras: { cor: string; isPast: boolean; isInicio: boolean; isFim: boolean }[]
+  excesso: number
+  isUltimaColuna: boolean
+  isUltimaLinha: boolean
+  onClick: () => void
+}) {
+  const { date, isHoje, isPassado, isFuturo, isDiaUtil, metaTotal, registro } = dia
+  const numero = date.getDate()
+  const temRegistro = !!registro
+  const saldo = registro?.saldo ?? 0
+  const saldoPositivo = saldo >= 0
+
+  let bgClass = 'bg-white'
+  if (!isDiaUtil) bgClass = 'bg-gray-50'
+  if (isHoje) bgClass = 'bg-emerald-50'
+
+  return (
+    <div
+      className={`
+        relative ${bgClass} cursor-pointer transition-colors hover:bg-emerald-50 overflow-hidden
+        flex flex-col h-20
+        ${!isUltimaColuna ? 'border-r border-gray-200' : ''}
+        ${!isUltimaLinha ? 'border-b border-gray-200' : ''}
+      `}
+      onClick={onClick}
+    >
+      <div className="flex items-center gap-1 px-2 pt-2">
+        <span className={`
+          text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full shrink-0
+          ${isHoje ? 'bg-emerald-600 text-white' : ''}
+          ${!isHoje && isPassado && isDiaUtil ? 'text-gray-700' : ''}
+          ${!isHoje && isFuturo && isDiaUtil ? 'text-gray-400' : ''}
+          ${!isDiaUtil ? 'text-gray-300' : ''}
+        `}>
+          {numero}
+        </span>
+
+        {isDiaUtil && (
+          <span className="text-[10px] leading-none truncate min-w-0 flex-1">
+            {(isPassado || isHoje) && temRegistro && (
+              <span className={`font-bold ${saldoPositivo ? 'text-emerald-600' : 'text-red-500'}`}>
+                R${formatarMoeda(saldo)}
+              </span>
+            )}
+            {isPassado && !temRegistro && (
+              <span className="text-gray-300">—</span>
+            )}
+            {(isFuturo || (isHoje && !temRegistro)) && metaTotal > 0 && (
+              <span className="text-gray-400">R${formatarMoeda(metaTotal)}</span>
+            )}
+          </span>
+        )}
+
+        {excesso > 0 && (
+          <span className="text-[9px] font-bold bg-gray-200 text-gray-600 rounded px-1 leading-4 shrink-0">
+            +{excesso}
+          </span>
+        )}
+      </div>
+
+      {isDiaUtil && barras.length > 0 && (
+        <div className="mt-auto flex flex-col gap-[3px] pb-[5px]">
+          {barras.map((barra, idx) => (
+            <div
+              key={idx}
+              style={{
+                height: 4,
+                backgroundColor: barra.cor,
+                opacity: barra.isPast ? 0.3 : 0.85,
+                marginLeft: barra.isInicio ? 4 : 0,
+                marginRight: barra.isFim ? 4 : 0,
+                borderRadius: barra.isInicio && barra.isFim
+                  ? 2
+                  : barra.isInicio
+                  ? '2px 0 0 2px'
+                  : barra.isFim
+                  ? '0 2px 2px 0'
+                  : 0,
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\layout\Header.tsx =====
+'use client'
+
+import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
+import { LogOut, Bell, Settings } from 'lucide-react'
+
+interface HeaderProps {
+  email: string
+  alertas?: number
+  onAbrirConfig?: () => void
+}
+
+export default function Header({ email, alertas = 0, onAbrirConfig }: HeaderProps) {
+  const router = useRouter()
+
+  async function handleLogout() {
+    const supabase = createClient()
+    await supabase.auth.signOut()
+    router.push('/login')
+    router.refresh()
+  }
+
+  const nomeUsuario = email.split('@')[0]
+
+  return (
+    <header className="bg-white border-b border-gray-200 px-4 py-3">
+      <div className="max-w-7xl mx-auto flex items-center justify-between">
+
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="white">
+              <path d="M12 2C10.34 2 9 3.34 9 5v1H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2V5c0-1.66-1.34-3-3-3zm0 1.5c.83 0 1.5.67 1.5 1.5v1h-3V5c0-.83.67-1.5 1.5-1.5zM8 11.5a.75.75 0 0 1 .75-.75h6.5a.75.75 0 0 1 0 1.5h-6.5A.75.75 0 0 1 8 11.5zm0 3a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5h-4.5A.75.75 0 0 1 8 14.5z"/>
+            </svg>
+          </div>
+          <span className="text-base font-semibold text-gray-900">Rota do Dia</span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {alertas > 0 && (
+            <div className="flex items-center gap-1.5 bg-red-50 text-red-600 text-xs font-medium px-2.5 py-1 rounded-full border border-red-200">
+              <Bell size={12} />
+              {alertas} {alertas === 1 ? 'alerta' : 'alertas'}
+            </div>
+          )}
+
+          <span className="text-sm text-gray-500 hidden sm:block">
+            {nomeUsuario}
+          </span>
+
+          {onAbrirConfig && (
+            <button
+              onClick={onAbrirConfig}
+              className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition px-2 py-1 rounded-lg hover:bg-gray-100"
+            >
+              <Settings size={15} />
+              <span className="hidden sm:block">Config</span>
+            </button>
+          )}
+
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition px-2 py-1 rounded-lg hover:bg-gray-100"
+          >
+            <LogOut size={15} />
+            <span className="hidden sm:block">Sair</span>
+          </button>
+        </div>
+
+      </div>
+    </header>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\modals\ConfigModal.tsx =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { X } from 'lucide-react'
+import { Configuracao, DiaSemana } from '@/lib/types'
+
+interface ConfigModalProps {
+  aberto: boolean
+  onFechar: () => void
+  onSalvar: (campos: Partial<Omit<Configuracao, 'id' | 'user_id' | 'created_at'>>) => void
+  config: Configuracao | null
+}
+
+const diasSemana: { valor: DiaSemana; label: string }[] = [
+  { valor: 'seg', label: 'Seg' },
+  { valor: 'ter', label: 'Ter' },
+  { valor: 'qua', label: 'Qua' },
+  { valor: 'qui', label: 'Qui' },
+  { valor: 'sex', label: 'Sex' },
+  { valor: 'sab', label: 'Sáb' },
+  { valor: 'dom', label: 'Dom' },
+]
+
+export default function ConfigModal({ aberto, onFechar, onSalvar, config }: ConfigModalProps) {
+  const [diasTrabalho, setDiasTrabalho] = useState<DiaSemana[]>(['qui', 'sex', 'sab', 'dom', 'seg'])
+  const [reservaDiaria, setReservaDiaria] = useState('0')
+
+  useEffect(() => {
+    if (config) {
+      setDiasTrabalho(config.dias_trabalho)
+      setReservaDiaria(String(config.reserva_diaria))
+    }
+  }, [config, aberto])
+
+  function toggleDia(dia: DiaSemana) {
+    setDiasTrabalho(prev =>
+      prev.includes(dia)
+        ? prev.filter(d => d !== dia)
+        : [...prev, dia]
+    )
+  }
+
+  function handleSalvar() {
+    const diasFolga = diasSemana
+      .map(d => d.valor)
+      .filter(d => !diasTrabalho.includes(d))
+
+    onSalvar({
+      dias_trabalho: diasTrabalho,
+      dias_folga: diasFolga,
+      reserva_diaria: parseFloat(reservaDiaria || '0'),
+    })
+    onFechar()
+  }
+
+  if (!aberto) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-md p-6">
+
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="text-base font-semibold text-gray-900">Configurações</h2>
+          <button onClick={onFechar} className="text-gray-400 hover:text-gray-600 transition">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-5">
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Dias de trabalho
+            </label>
+            <div className="flex gap-2">
+              {diasSemana.map(dia => (
+                <button
+                  key={dia.valor}
+                  onClick={() => toggleDia(dia.valor)}
+                  className={`flex-1 py-2 rounded-lg border text-xs font-medium transition ${
+                    diasTrabalho.includes(dia.valor)
+                      ? 'bg-emerald-50 border-emerald-500 text-emerald-700'
+                      : 'border-gray-300 text-gray-400 hover:border-gray-400'
+                  }`}
+                >
+                  {dia.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-gray-400 mt-2">
+              Dias de folga: {diasSemana
+                .filter(d => !diasTrabalho.includes(d.valor))
+                .map(d => d.label)
+                .join(', ') || 'nenhum'}
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Reserva de emergência por dia trabalhado (R$)
+            </label>
+            <input
+              type="number"
+              value={reservaDiaria}
+              onChange={e => setReservaDiaria(e.target.value)}
+              placeholder="0,00"
+              min="0"
+              step="0.01"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+            <p className="text-xs text-gray-400 mt-1.5">
+              Valor guardado automaticamente a cada dia trabalhado
+            </p>
+          </div>
+
+          <div className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2.5">
+            <p className="text-xs text-blue-700">
+              Estas configurações afetam o cálculo de meta diária no calendário. Você pode marcar exceções diretamente no calendário (ex: folgou numa sexta).
+            </p>
+          </div>
+
+        </div>
+
+        <div className="flex gap-3 mt-6">
+          <button
+            onClick={onFechar}
+            className="flex-1 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 transition"
+          >
+            Cancelar
+          </button>
+          <button
+            onClick={handleSalvar}
+            className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition"
+          >
+            Salvar
+          </button>
+        </div>
+
+      </div>
+    </div>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\modals\ContaModal.tsx =====
+"use client";
+
+import { useState, useEffect } from "react";
+import { X } from "lucide-react";
+import { Conta, TipoConta } from "@/lib/types";
+
+interface ContaModalProps {
+  aberto: boolean;
+  onFechar: () => void;
+  onSalvar: (conta: Omit<Conta, "id" | "user_id" | "created_at">) => void;
+  contaEditar?: Conta | null;
+}
+
+const tipoLabels: Record<TipoConta, string> = {
+  recorrente: "Recorrente mensal",
+  parcelada: "Parcelada",
+  unica: "Única",
+};
+
+export default function ContaModal({
+  aberto,
+  onFechar,
+  onSalvar,
+  contaEditar,
+}: ContaModalProps) {
+  const [nome, setNome] = useState("");
+  const [valor, setValor] = useState("");
+  const [tipo, setTipo] = useState<TipoConta>("recorrente");
+  const [diaVencimento, setDiaVencimento] = useState("");
+  const [dataVencimento, setDataVencimento] = useState("");
+  const [numParcelas, setNumParcelas] = useState("");
+  const [parcelaAtual, setParcelaAtual] = useState("");
+  const [prioridade, setPrioridade] = useState("3");
+  const [corSelecionada, setCor] = useState('#10b981')
+
+  useEffect(() => {
+    if (contaEditar) {
+      setNome(contaEditar.nome);
+      setValor(String(contaEditar.valor));
+      setTipo(contaEditar.tipo);
+      setDiaVencimento(String(contaEditar.dia_vencimento ?? ""));
+      setDataVencimento(contaEditar.data_vencimento ?? "");
+      setNumParcelas(String(contaEditar.num_parcelas ?? ""));
+      setParcelaAtual(String(contaEditar.parcela_atual ?? ""));
+      setPrioridade(String(contaEditar.prioridade));
+      setCor(contaEditar.cor ?? '#10b981')
+    } else {
+      setNome("");
+      setValor("");
+      setTipo("recorrente");
+      setDiaVencimento("");
+      setDataVencimento("");
+      setNumParcelas("");
+      setParcelaAtual("");
+      setPrioridade("3");
+    }
+  }, [contaEditar, aberto]);
+
+  function handleSalvar() {
+    if (!nome || !valor) return;
+
+    onSalvar({
+      nome,
+      valor: parseFloat(valor),
+      tipo,
+      dia_vencimento:
+        tipo === "recorrente" ? parseInt(diaVencimento) : undefined,
+      data_vencimento: tipo !== "recorrente" ? dataVencimento : undefined,
+      num_parcelas: tipo === "parcelada" ? parseInt(numParcelas) : undefined,
+      parcela_atual: tipo === "parcelada" ? parseInt(parcelaAtual) : undefined,
+      prioridade: 6 - parseInt(prioridade),
+      cor: corSelecionada,
+      ativa: true,
+    });
+    onFechar();
+  }
+
+  if (!aberto) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-md p-6">
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="text-base font-semibold text-gray-900">
+            {contaEditar ? "Editar conta" : "Nova conta"}
+          </h2>
+          <button
+            onClick={onFechar}
+            className="text-gray-400 hover:text-gray-600 transition"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Nome
+            </label>
+            <input
+              type="text"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="Ex: Aluguel, Internet..."
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Valor (R$)
+            </label>
+            <input
+              type="number"
+              value={valor}
+              onChange={(e) => setValor(e.target.value)}
+              placeholder="0,00"
+              min="0"
+              step="0.01"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Tipo
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(Object.keys(tipoLabels) as TipoConta[]).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTipo(t)}
+                  className={`py-2 px-3 rounded-lg border text-xs font-medium transition ${
+                    tipo === t
+                      ? "bg-emerald-50 border-emerald-500 text-emerald-700"
+                      : "border-gray-300 text-gray-600 hover:border-gray-400"
+                  }`}
+                >
+                  {tipoLabels[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {tipo === "recorrente" && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                Dia do vencimento
+              </label>
+              <input
+                type="number"
+                value={diaVencimento}
+                onChange={(e) => setDiaVencimento(e.target.value)}
+                placeholder="Ex: 7"
+                min="1"
+                max="31"
+                className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+              />
+            </div>
+          )}
+
+          {tipo !== "recorrente" && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                Data de vencimento
+              </label>
+              <input
+                type="date"
+                value={dataVencimento}
+                onChange={(e) => setDataVencimento(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+              />
+            </div>
+          )}
+
+          {tipo === "parcelada" && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Parcela atual
+                </label>
+                <input
+                  type="number"
+                  value={parcelaAtual}
+                  onChange={(e) => setParcelaAtual(e.target.value)}
+                  placeholder="Ex: 3"
+                  min="1"
+                  className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Total de parcelas
+                </label>
+                <input
+                  type="number"
+                  value={numParcelas}
+                  onChange={(e) => setNumParcelas(e.target.value)}
+                  placeholder="Ex: 12"
+                  min="1"
+                  className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+                />
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Prioridade:{" "}
+              {prioridade === "1"
+                ? "Muito baixa"
+                : prioridade === "2"
+                  ? "Baixa"
+                  : prioridade === "3"
+                    ? "Média"
+                    : prioridade === "4"
+                      ? "Alta"
+                      : "Muito alta"}
+            </label>
+            <input
+              type="range"
+              min="1"
+              max="5"
+              value={prioridade}
+              onChange={(e) => setPrioridade(e.target.value)}
+              className="w-full accent-emerald-600"
+            />
+            <div className="flex justify-between text-xs text-gray-400 mt-1">
+              <span>Menos urgente</span>
+              <span>Mais urgente</span>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Cor no calendário
+          </label>
+          <div className="flex gap-2">
+            {[
+              "#10b981",
+              "#3b82f6",
+              "#f59e0b",
+              "#8b5cf6",
+              "#ef4444",
+              "#ec4899",
+              "#14b8a6",
+              "#f97316",
+            ].map((cor) => (
+              <button
+                key={cor}
+                type="button"
+                onClick={() => setCor(cor)}
+                className={`w-7 h-7 rounded-full border-2 transition ${
+                  corSelecionada === cor
+                    ? "border-gray-900 scale-110"
+                    : "border-transparent"
+                }`}
+                style={{ backgroundColor: cor }}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="flex gap-3 mt-6">
+          <button
+            onClick={onFechar}
+            className="flex-1 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 transition"
+          >
+            Cancelar
+          </button>
+          <button
+            onClick={handleSalvar}
+            disabled={!nome || !valor}
+            className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-sm font-medium transition"
+          >
+            Salvar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\modals\DayEntryModal.tsx =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { X, Plus, Trash2 } from 'lucide-react'
+import { RegistroDiario, OutroGasto } from '@/lib/types'
+import { MetaConta } from '@/lib/calculations/metaDiaria'
+
+interface DayEntryModalProps {
+  aberto: boolean
+  onFechar: () => void
+  onSalvar: (campos: Omit<RegistroDiario, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => Promise<boolean>
+  data: string // 'YYYY-MM-DD'
+  registroExistente?: RegistroDiario
+  contasDoDia?: MetaConta[] // contas previstas para este dia
+}
+
+function formatarDataExibicao(data: string): string {
+  const [ano, mes, dia] = data.split('-')
+  const nomes = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
+                 'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
+  return `${dia} de ${nomes[parseInt(mes) - 1]} de ${ano}`
+}
+
+function formatarMoeda(valor: number): string {
+  return valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function isFuturo(data: string): boolean {
+  const hoje = new Date()
+  hoje.setHours(0, 0, 0, 0)
+  const [ano, mes, dia] = data.split('-').map(Number)
+  const dataDate = new Date(ano, mes - 1, dia)
+  return dataDate > hoje
+}
+
+export default function DayEntryModal({
+  aberto,
+  onFechar,
+  onSalvar,
+  data,
+  registroExistente,
+  contasDoDia = [],
+}: DayEntryModalProps) {
+  const soLeitura = isFuturo(data)
+
+  const [valorRecebido, setValorRecebido] = useState('')
+  const [gastoCombustivel, setGastoCombustivel] = useState('')
+  const [outrosGastos, setOutrosGastos] = useState<OutroGasto[]>([])
+  const [observacoes, setObservacoes] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState('')
+
+  useEffect(() => {
+    if (aberto) {
+      if (registroExistente) {
+        setValorRecebido(String(registroExistente.valor_recebido))
+        setGastoCombustivel(String(registroExistente.gasto_combustivel))
+        setOutrosGastos([])
+        setObservacoes(registroExistente.observacoes ?? '')
+      } else {
+        setValorRecebido('')
+        setGastoCombustivel('')
+        setOutrosGastos([])
+        setObservacoes('')
+      }
+      setErro('')
+    }
+  }, [aberto, registroExistente])
+
+  function adicionarOutroGasto() {
+    setOutrosGastos(prev => [...prev, { descricao: '', valor: 0 }])
+  }
+
+  function atualizarOutroGasto(index: number, campo: keyof OutroGasto, valor: string) {
+    setOutrosGastos(prev => prev.map((g, i) =>
+      i === index
+        ? { ...g, [campo]: campo === 'valor' ? parseFloat(valor || '0') : valor }
+        : g
+    ))
+  }
+
+  function removerOutroGasto(index: number) {
+    setOutrosGastos(prev => prev.filter((_, i) => i !== index))
+  }
+
+  const recebido = parseFloat(valorRecebido || '0')
+  const combustivel = parseFloat(gastoCombustivel || '0')
+  const totalOutros = outrosGastos.reduce((acc, g) => acc + g.valor, 0)
+  const saldo = recebido - combustivel - totalOutros
+
+  // Meta total do dia (soma das contas previstas)
+  const metaTotalDia = contasDoDia.reduce((acc, m) => acc + m.metaPorDia, 0)
+
+  async function handleSalvar() {
+    if (!valorRecebido || recebido <= 0) {
+      setErro('Informe o valor recebido no dia.')
+      return
+    }
+    setSalvando(true)
+    setErro('')
+    const ok = await onSalvar({
+      data,
+      valor_recebido: recebido,
+      plataformas: [],
+      gasto_combustivel: combustivel,
+      outros_gastos: totalOutros,
+      observacoes,
+      saldo,
+    })
+    setSalvando(false)
+    if (ok) onFechar()
+    else setErro('Erro ao salvar. Tente novamente.')
+  }
+
+  if (!aberto) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-md max-h-[90vh] overflow-y-auto">
+
+        {/* Header */}
+        <div className="flex items-center justify-between p-5 pb-4 sticky top-0 bg-white border-b border-gray-100 z-10">
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">
+              {soLeitura ? 'Previsão do dia' : 'Registro do dia'}
+            </h2>
+            <p className="text-xs text-gray-400 mt-0.5">{formatarDataExibicao(data)}</p>
+          </div>
+          <button onClick={onFechar} className="text-gray-400 hover:text-gray-600 transition p-1">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5">
+
+          {/* Contas previstas para o dia */}
+          {contasDoDia.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                Contas previstas
+              </p>
+              <div className="rounded-xl border border-gray-100 overflow-hidden">
+                {contasDoDia.map((meta, i) => (
+                  <div
+                    key={`${meta.conta.id}-${i}`}
+                    className={`flex items-center justify-between px-3 py-2.5 ${
+                      i < contasDoDia.length - 1 ? 'border-b border-gray-100' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: meta.conta.cor ?? '#10b981' }}
+                      />
+                      <span className="text-sm text-gray-700">{meta.conta.nome}</span>
+                    </div>
+                    <span className="text-sm font-semibold text-gray-800">
+                      R$ {formatarMoeda(meta.metaPorDia)}
+                    </span>
+                  </div>
+                ))}
+                {/* Total */}
+                <div className="flex items-center justify-between px-3 py-2.5 bg-gray-50 border-t border-gray-200">
+                  <span className="text-xs font-semibold text-gray-500">Meta do dia</span>
+                  <span className="text-sm font-bold text-gray-900">
+                    R$ {formatarMoeda(metaTotalDia)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Modo somente leitura (dia futuro) */}
+          {soLeitura && (
+            <div className="rounded-xl bg-blue-50 border border-blue-100 px-4 py-3 text-sm text-blue-600">
+              Dia ainda não chegou. Abra novamente quando for hoje ou depois para registrar o ganho.
+            </div>
+          )}
+
+          {/* Campos editáveis (hoje ou passado) */}
+          {!soLeitura && (
+            <>
+              {/* Valor recebido */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Total recebido no dia (R$)
+                </label>
+                <input
+                  type="number"
+                  value={valorRecebido}
+                  onChange={e => setValorRecebido(e.target.value)}
+                  placeholder="0,00"
+                  min="0"
+                  step="0.01"
+                  className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+                />
+              </div>
+
+              {/* Combustível */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Combustível (R$)
+                </label>
+                <input
+                  type="number"
+                  value={gastoCombustivel}
+                  onChange={e => setGastoCombustivel(e.target.value)}
+                  placeholder="0,00"
+                  min="0"
+                  step="0.01"
+                  className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+                />
+              </div>
+
+              {/* Outros gastos */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-sm font-medium text-gray-700">Outros gastos</label>
+                  <button
+                    onClick={adicionarOutroGasto}
+                    className="flex items-center gap-1 text-xs text-emerald-600 hover:text-emerald-700 font-medium transition"
+                  >
+                    <Plus size={13} />
+                    Adicionar
+                  </button>
+                </div>
+                {outrosGastos.length === 0 ? (
+                  <p className="text-xs text-gray-400">Nenhum outro gasto</p>
+                ) : (
+                  <div className="space-y-2">
+                    {outrosGastos.map((gasto, i) => (
+                      <div key={i} className="flex gap-2 items-center">
+                        <input
+                          type="text"
+                          value={gasto.descricao}
+                          onChange={e => atualizarOutroGasto(i, 'descricao', e.target.value)}
+                          placeholder="Descrição"
+                          className="flex-1 px-3 py-2 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+                        />
+                        <input
+                          type="number"
+                          value={gasto.valor || ''}
+                          onChange={e => atualizarOutroGasto(i, 'valor', e.target.value)}
+                          placeholder="R$"
+                          min="0"
+                          step="0.01"
+                          className="w-24 px-3 py-2 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+                        />
+                        <button
+                          onClick={() => removerOutroGasto(i)}
+                          className="text-gray-400 hover:text-red-500 transition"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Observações */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Observações
+                </label>
+                <textarea
+                  value={observacoes}
+                  onChange={e => setObservacoes(e.target.value)}
+                  placeholder="Anotações livres sobre o dia..."
+                  rows={2}
+                  className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition resize-none"
+                />
+              </div>
+
+              {/* Saldo calculado */}
+              <div className={`rounded-xl border px-4 py-3 ${
+                saldo >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'
+              }`}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-gray-500 mb-0.5">Saldo do dia</p>
+                    <p className={`text-xl font-bold ${saldo >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                      R$ {formatarMoeda(saldo)}
+                    </p>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      {formatarMoeda(recebido)} recebido
+                      {combustivel > 0 && ` − ${formatarMoeda(combustivel)} combustível`}
+                      {totalOutros > 0 && ` − ${formatarMoeda(totalOutros)} outros`}
+                    </p>
+                  </div>
+                  {/* Comparativo com meta */}
+                  {metaTotalDia > 0 && (
+                    <div className="text-right">
+                      <p className="text-xs text-gray-400 mb-0.5">Meta era</p>
+                      <p className="text-sm font-semibold text-gray-600">
+                        R$ {formatarMoeda(metaTotalDia)}
+                      </p>
+                      <p className={`text-xs font-medium mt-0.5 ${
+                        recebido >= metaTotalDia ? 'text-emerald-600' : 'text-amber-600'
+                      }`}>
+                        {recebido >= metaTotalDia ? '✓ Atingida' : `− R$ ${formatarMoeda(metaTotalDia - recebido)}`}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {erro && (
+                <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                  {erro}
+                </div>
+              )}
+            </>
+          )}
+
+        </div>
+
+        {/* Botões */}
+        <div className="flex gap-3 p-5 pt-0">
+          <button
+            onClick={onFechar}
+            className="flex-1 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 transition"
+          >
+            {soLeitura ? 'Fechar' : 'Cancelar'}
+          </button>
+          {!soLeitura && (
+            <button
+              onClick={handleSalvar}
+              disabled={salvando}
+              className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white text-sm font-medium transition"
+            >
+              {salvando ? 'Salvando...' : 'Salvar'}
+            </button>
+          )}
+        </div>
+
+      </div>
+    </div>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\modals\DividaModal.tsx =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { X } from 'lucide-react'
+import { Divida } from '@/lib/types'
+
+interface DividaModalProps {
+  aberto: boolean
+  onFechar: () => void
+  onSalvar: (divida: Omit<Divida, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => void
+  dividaEditar?: Divida | null
+}
+
+export default function DividaModal({ aberto, onFechar, onSalvar, dividaEditar }: DividaModalProps) {
+  const [nomeCredor, setNomeCredor] = useState('')
+  const [valorTotal, setValorTotal] = useState('')
+  const [valorAcumulado, setValorAcumulado] = useState('')
+
+  useEffect(() => {
+    if (dividaEditar) {
+      setNomeCredor(dividaEditar.nome_credor)
+      setValorTotal(String(dividaEditar.valor_total))
+      setValorAcumulado(String(dividaEditar.valor_acumulado))
+    } else {
+      setNomeCredor('')
+      setValorTotal('')
+      setValorAcumulado('0')
+    }
+  }, [dividaEditar, aberto])
+
+  function handleSalvar() {
+    if (!nomeCredor || !valorTotal) return
+
+    onSalvar({
+      nome_credor: nomeCredor,
+      valor_total: parseFloat(valorTotal),
+      valor_acumulado: parseFloat(valorAcumulado || '0'),
+      ordem_quitacao: 0,
+    })
+    onFechar()
+  }
+
+  if (!aberto) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-md p-6">
+
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="text-base font-semibold text-gray-900">
+            {dividaEditar ? 'Editar dívida' : 'Nova dívida'}
+          </h2>
+          <button onClick={onFechar} className="text-gray-400 hover:text-gray-600 transition">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-4">
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Nome do credor
+            </label>
+            <input
+              type="text"
+              value={nomeCredor}
+              onChange={e => setNomeCredor(e.target.value)}
+              placeholder="Ex: Cartão Nubank, Empréstimo..."
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Valor total da dívida (R$)
+            </label>
+            <input
+              type="number"
+              value={valorTotal}
+              onChange={e => setValorTotal(e.target.value)}
+              placeholder="0,00"
+              min="0"
+              step="0.01"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Valor já pago / acumulado (R$)
+            </label>
+            <input
+              type="number"
+              value={valorAcumulado}
+              onChange={e => setValorAcumulado(e.target.value)}
+              placeholder="0,00"
+              min="0"
+              step="0.01"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5">
+            <p className="text-xs text-amber-700">
+              As dívidas são quitadas na ordem do menor para o maior valor (método snowball). A projeção de quitação será calculada automaticamente.
+            </p>
+          </div>
+
+        </div>
+
+        <div className="flex gap-3 mt-6">
+          <button
+            onClick={onFechar}
+            className="flex-1 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 transition"
+          >
+            Cancelar
+          </button>
+          <button
+            onClick={handleSalvar}
+            disabled={!nomeCredor || !valorTotal}
+            className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-sm font-medium transition"
+          >
+            Salvar
+          </button>
+        </div>
+
+      </div>
+    </div>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\modals\MetaModal.tsx =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { X } from 'lucide-react'
+import { Meta } from '@/lib/types'
+
+interface MetaModalProps {
+  aberto: boolean
+  onFechar: () => void
+  onSalvar: (meta: Omit<Meta, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => void
+  metaEditar?: Meta | null
+}
+
+const cores = [
+  { label: 'Roxo', valor: '#7F77DD' },
+  { label: 'Verde', valor: '#1D9E75' },
+  { label: 'Âmbar', valor: '#EF9F27' },
+  { label: 'Coral', valor: '#D85A30' },
+  { label: 'Azul', valor: '#378ADD' },
+  { label: 'Rosa', valor: '#D4537E' },
+]
+
+export default function MetaModal({ aberto, onFechar, onSalvar, metaEditar }: MetaModalProps) {
+  const [nome, setNome] = useState('')
+  const [valorAlvo, setValorAlvo] = useState('')
+  const [valorAcumulado, setValorAcumulado] = useState('0')
+  const [prazo, setPrazo] = useState('')
+  const [cor, setCor] = useState('#7F77DD')
+
+  useEffect(() => {
+    if (metaEditar) {
+      setNome(metaEditar.nome)
+      setValorAlvo(String(metaEditar.valor_alvo))
+      setValorAcumulado(String(metaEditar.valor_acumulado))
+      setPrazo(metaEditar.prazo ?? '')
+      setCor(metaEditar.cor)
+    } else {
+      setNome('')
+      setValorAlvo('')
+      setValorAcumulado('0')
+      setPrazo('')
+      setCor('#7F77DD')
+    }
+  }, [metaEditar, aberto])
+
+  function handleSalvar() {
+    if (!nome || !valorAlvo) return
+
+    onSalvar({
+      nome,
+      valor_alvo: parseFloat(valorAlvo),
+      valor_acumulado: parseFloat(valorAcumulado || '0'),
+      prazo: prazo || null as any,
+      cor,
+      ativa: true,
+    })
+    onFechar()
+  }
+
+  if (!aberto) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div className="bg-white rounded-2xl border border-gray-200 w-full max-w-md p-6">
+
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="text-base font-semibold text-gray-900">
+            {metaEditar ? 'Editar meta' : 'Nova meta'}
+          </h2>
+          <button onClick={onFechar} className="text-gray-400 hover:text-gray-600 transition">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-4">
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Nome da meta
+            </label>
+            <input
+              type="text"
+              value={nome}
+              onChange={e => setNome(e.target.value)}
+              placeholder="Ex: Viagem, Previdência, Reserva..."
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Valor alvo (R$)
+            </label>
+            <input
+              type="number"
+              value={valorAlvo}
+              onChange={e => setValorAlvo(e.target.value)}
+              placeholder="0,00"
+              min="0"
+              step="0.01"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Valor já acumulado (R$)
+            </label>
+            <input
+              type="number"
+              value={valorAcumulado}
+              onChange={e => setValorAcumulado(e.target.value)}
+              placeholder="0,00"
+              min="0"
+              step="0.01"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Prazo desejado (opcional)
+            </label>
+            <input
+              type="date"
+              value={prazo}
+              onChange={e => setPrazo(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Cor no calendário
+            </label>
+            <div className="flex gap-2">
+              {cores.map(c => (
+                <button
+                  key={c.valor}
+                  onClick={() => setCor(c.valor)}
+                  title={c.label}
+                  className={`w-8 h-8 rounded-full border-2 transition ${
+                    cor === c.valor ? 'border-gray-900 scale-110' : 'border-transparent'
+                  }`}
+                  style={{ backgroundColor: c.valor }}
+                />
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+        <div className="flex gap-3 mt-6">
+          <button
+            onClick={onFechar}
+            className="flex-1 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 transition"
+          >
+            Cancelar
+          </button>
+          <button
+            onClick={handleSalvar}
+            disabled={!nome || !valorAlvo}
+            className="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-sm font-medium transition"
+          >
+            Salvar
+          </button>
+        </div>
+
+      </div>
+    </div>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\panels\ContasPanel.tsx =====
+'use client'
+
+import { useState, useRef } from 'react'
+import { GripVertical, Plus, Pencil, Trash2 } from 'lucide-react'
+import { Conta } from '@/lib/types'
+
+interface ContasPanelProps {
+  contas: Conta[]
+  onCriar: () => void
+  onAtualizar: (conta: Conta) => void
+  onExcluir: (id: string) => void
+  onReordenar: (contas: Conta[]) => void
+}
+
+function formatarMoeda(valor: number): string {
+  return valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function badgeDia(conta: Conta) {
+  if (conta.tipo === 'recorrente' && conta.dia_vencimento) {
+    return `${conta.dia_vencimento}d`
+  }
+  if ((conta.tipo === 'parcelada' || conta.tipo === 'unica') && conta.data_vencimento) {
+    return conta.data_vencimento.slice(8, 10) + '/' + conta.data_vencimento.slice(5, 7)
+  }
+  return null
+}
+
+export default function ContasPanel({ contas, onCriar, onAtualizar, onExcluir, onReordenar }: ContasPanelProps) {
+  const total = contas.filter(c => c.ativa).reduce((acc, c) => acc + c.valor, 0)
+
+  const dragIndex = useRef<number | null>(null)
+  const [dragOver, setDragOver] = useState<number | null>(null)
+
+  function handleDragStart(i: number) {
+    dragIndex.current = i
+  }
+
+  function handleDragOver(e: React.DragEvent, i: number) {
+    e.preventDefault()
+    setDragOver(i)
+  }
+
+  function handleDrop(e: React.DragEvent, i: number) {
+    e.preventDefault()
+    const from = dragIndex.current
+    if (from === null || from === i) {
+      setDragOver(null)
+      return
+    }
+    const nova = [...contas]
+    const [item] = nova.splice(from, 1)
+    nova.splice(i, 0, item)
+    // Atualiza prioridade baseada na nova posição
+    const reordenadas = nova.map((c, idx) => ({ ...c, prioridade: idx + 1 }))
+    onReordenar(reordenadas)
+    dragIndex.current = null
+    setDragOver(null)
+  }
+
+  function handleDragEnd() {
+    dragIndex.current = null
+    setDragOver(null)
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 p-4">
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-800">Contas do mês</h2>
+          <p className="text-xs text-gray-500">Total: R$ {formatarMoeda(total)}</p>
+        </div>
+        <button
+          onClick={onCriar}
+          className="flex items-center gap-1 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 rounded-lg transition-colors"
+        >
+          <Plus size={13} />
+          Nova
+        </button>
+      </div>
+
+      {contas.length === 0 && (
+        <p className="text-xs text-gray-400 text-center py-4">Nenhuma conta cadastrada</p>
+      )}
+
+      <div className="flex flex-col gap-1">
+        {contas.map((conta, i) => {
+          const badge = badgeDia(conta)
+          const isDragTarget = dragOver === i
+          return (
+            <div
+              key={conta.id}
+              draggable
+              onDragStart={() => handleDragStart(i)}
+              onDragOver={e => handleDragOver(e, i)}
+              onDrop={e => handleDrop(e, i)}
+              onDragEnd={handleDragEnd}
+              className={`
+                group flex items-start gap-2 rounded-lg px-2 py-2.5 transition-colors
+                ${isDragTarget ? 'bg-emerald-50 border border-emerald-200' : 'border border-transparent hover:bg-gray-50'}
+                ${!conta.ativa ? 'opacity-50' : ''}
+              `}
+            >
+              {/* Handle drag */}
+              <div className="mt-0.5 cursor-grab active:cursor-grabbing text-gray-300 hover:text-gray-400 shrink-0">
+                <GripVertical size={14} />
+              </div>
+
+              {/* Cor da conta */}
+              <div
+                className="mt-1 w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: (conta as any).cor ?? '#10b981' }}
+              />
+
+              {/* Info */}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-sm font-medium text-gray-800 truncate">{conta.nome}</span>
+                  {badge && (
+                    <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-700 rounded px-1 leading-4 shrink-0">
+                      {badge}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {conta.tipo === 'recorrente' && `todo dia ${conta.dia_vencimento}`}
+                  {conta.tipo === 'parcelada' && `parcela ${conta.parcela_atual}/${conta.num_parcelas}`}
+                  {conta.tipo === 'unica' && 'pagamento único'}
+                </p>
+                {/* Barra de progresso */}
+                <div className="mt-1.5 h-1 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: '0%',
+                      backgroundColor: (conta as any).cor ?? '#10b981',
+                    }}
+                  />
+                </div>
+                <p className="text-[10px] text-gray-400 mt-0.5">
+                  R$ 0,00 acumulado · falta R$ {formatarMoeda(conta.valor)}
+                </p>
+              </div>
+
+              {/* Valor + ações */}
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <span className="text-sm font-semibold text-gray-800">
+                  R$ {formatarMoeda(conta.valor)}
+                </span>
+                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button
+                    onClick={() => onAtualizar(conta)}
+                    className="p-1 rounded text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+                  >
+                    <Pencil size={12} />
+                  </button>
+                  <button
+                    onClick={() => onExcluir(conta.id)}
+                    className="p-1 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\panels\DividasPanel.tsx =====
+'use client'
+
+import { useState } from 'react'
+import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { Divida } from '@/lib/types'
+import DividaModal from '@/components/modals/DividaModal'
+
+interface DividasPanelProps {
+  dividas: Divida[]
+  onCriar: (divida: Omit<Divida, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => void
+  onAtualizar: (id: string, campos: Partial<Divida>) => void
+  onExcluir: (id: string) => void
+}
+
+function calcularProjecao(divida: Divida, valorPorDia: number): string {
+  if (valorPorDia <= 0) return 'indefinido'
+  const faltante = divida.valor_total - divida.valor_acumulado
+  if (faltante <= 0) return 'quitada'
+  const dias = Math.ceil(faltante / valorPorDia)
+  const meses = Math.ceil(dias / 22)
+  if (meses <= 1) return `~${dias} dias úteis`
+  return `~${meses} meses`
+}
+
+export default function DividasPanel({ dividas, onCriar, onAtualizar, onExcluir }: DividasPanelProps) {
+  const [modalAberto, setModalAberto] = useState(false)
+  const [dividaEditar, setDividaEditar] = useState<Divida | null>(null)
+
+  const valorPorDia = 50
+
+  function handleEditar(divida: Divida) {
+    setDividaEditar(divida)
+    setModalAberto(true)
+  }
+
+  function handleFecharModal() {
+    setModalAberto(false)
+    setDividaEditar(null)
+  }
+
+  function handleSalvar(dados: Omit<Divida, 'id' | 'user_id' | 'created_at' | 'updated_at'>) {
+    if (dividaEditar) {
+      onAtualizar(dividaEditar.id, dados)
+    } else {
+      onCriar(dados)
+    }
+  }
+
+  const totalDividas = dividas.reduce((acc, d) => acc + (d.valor_total - d.valor_acumulado), 0)
+  const dividasOrdenadas = [...dividas].sort((a, b) => a.valor_total - b.valor_total)
+
+  return (
+    <>
+      <div className="bg-white rounded-2xl border border-gray-200 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">Dívidas em aberto</h3>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Total: R$ {totalDividas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+            </p>
+          </div>
+          <button
+            onClick={() => setModalAberto(true)}
+            className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg transition"
+          >
+            <Plus size={13} />
+            Nova
+          </button>
+        </div>
+
+        {dividas.length === 0 ? (
+          <p className="text-xs text-gray-400 text-center py-4">
+            Nenhuma dívida cadastrada
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {dividasOrdenadas.map((divida, index) => {
+              const faltante = divida.valor_total - divida.valor_acumulado
+              const percentual = Math.min((divida.valor_acumulado / divida.valor_total) * 100, 100)
+              const projecao = calcularProjecao(divida, valorPorDia)
+              const quitada = faltante <= 0
+
+              return (
+                <div key={divida.id} className="group">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-gray-400">#{index + 1}</span>
+                        <span className="text-sm font-medium text-gray-900 truncate">
+                          {divida.nome_credor}
+                        </span>
+                        {quitada && (
+                          <span className="text-xs px-1.5 py-0.5 rounded-md border font-medium bg-emerald-50 text-emerald-700 border-emerald-200">
+                            Quitada
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        {quitada ? 'Parabéns!' : `proj. quitação: ${projecao}`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-sm font-semibold text-red-500">
+                        R$ {faltante.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </span>
+                      <div className="hidden group-hover:flex items-center gap-0.5 ml-1">
+                        <button
+                          onClick={() => handleEditar(divida)}
+                          className="p-1 text-gray-400 hover:text-gray-600 rounded transition"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                        <button
+                          onClick={() => onExcluir(divida.id)}
+                          className="p-1 text-gray-400 hover:text-red-500 rounded transition"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-red-400 transition-all"
+                      style={{ width: `${percentual}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-xs text-gray-400 mt-1">
+                    <span>R$ {divida.valor_acumulado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} pago</span>
+                    <span>total R$ {divida.valor_total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <DividaModal
+        aberto={modalAberto}
+        onFechar={handleFecharModal}
+        onSalvar={handleSalvar}
+        dividaEditar={dividaEditar}
+      />
+    </>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\components\panels\MetasPanel.tsx =====
+'use client'
+
+import { useState } from 'react'
+import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { Meta } from '@/lib/types'
+import MetaModal from '@/components/modals/MetaModal'
+
+interface MetasPanelProps {
+  metas: Meta[]
+  onCriar: (meta: Omit<Meta, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => void
+  onAtualizar: (id: string, campos: Partial<Meta>) => void
+  onExcluir: (id: string) => void
+}
+
+function calcularDiasRestantes(prazo: string): string {
+  if (!prazo) return 'sem prazo'
+  const hoje = new Date()
+  const data = new Date(prazo + 'T00:00:00')
+  const dias = Math.ceil((data.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24))
+  if (dias < 0) return 'prazo vencido'
+  if (dias === 0) return 'hoje'
+  if (dias <= 30) return `${dias} dias`
+  const meses = Math.ceil(dias / 30)
+  return `${meses} meses`
+}
+
+function calcularMetaPorDia(meta: Meta, diasUteisMes: number = 20): string {
+  if (!meta.prazo) return '—'
+  const hoje = new Date()
+  const prazo = new Date(meta.prazo + 'T00:00:00')
+  const diasTotais = Math.ceil((prazo.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24))
+  if (diasTotais <= 0) return '—'
+  const diasUteis = Math.ceil(diasTotais * (diasUteisMes / 30))
+  const faltante = meta.valor_alvo - meta.valor_acumulado
+  if (faltante <= 0) return 'concluída'
+  const porDia = faltante / diasUteis
+  return `R$ ${porDia.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}/dia`
+}
+
+export default function MetasPanel({ metas, onCriar, onAtualizar, onExcluir }: MetasPanelProps) {
+  const [modalAberto, setModalAberto] = useState(false)
+  const [metaEditar, setMetaEditar] = useState<Meta | null>(null)
+
+  function handleEditar(meta: Meta) {
+    setMetaEditar(meta)
+    setModalAberto(true)
+  }
+
+  function handleFecharModal() {
+    setModalAberto(false)
+    setMetaEditar(null)
+  }
+
+  function handleSalvar(dados: Omit<Meta, 'id' | 'user_id' | 'created_at' | 'updated_at'>) {
+    if (metaEditar) {
+      onAtualizar(metaEditar.id, dados)
+    } else {
+      onCriar(dados)
+    }
+  }
+
+  return (
+    <>
+      <div className="bg-white rounded-2xl border border-gray-200 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">Metas e objetivos</h3>
+            <p className="text-xs text-gray-400 mt-0.5">
+              {metas.length} {metas.length === 1 ? 'meta ativa' : 'metas ativas'}
+            </p>
+          </div>
+          <button
+            onClick={() => setModalAberto(true)}
+            className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg transition"
+          >
+            <Plus size={13} />
+            Nova
+          </button>
+        </div>
+
+        {metas.length === 0 ? (
+          <p className="text-xs text-gray-400 text-center py-4">
+            Nenhuma meta cadastrada
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {metas.map(meta => {
+              const percentual = Math.min((meta.valor_acumulado / meta.valor_alvo) * 100, 100)
+              const faltante = meta.valor_alvo - meta.valor_acumulado
+              const concluida = faltante <= 0
+              const diasRestantes = calcularDiasRestantes(meta.prazo)
+              const metaPorDia = calcularMetaPorDia(meta)
+
+              return (
+                <div key={meta.id} className="group">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: meta.cor }}
+                        />
+                        <span className="text-sm font-medium text-gray-900 truncate">
+                          {meta.nome}
+                        </span>
+                        {concluida && (
+                          <span className="text-xs px-1.5 py-0.5 rounded-md border font-medium bg-emerald-50 text-emerald-700 border-emerald-200">
+                            ✓
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        {concluida ? 'Meta atingida!' : `${diasRestantes} restantes · ${metaPorDia}`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-sm font-semibold text-gray-900">
+                        R$ {meta.valor_alvo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                      </span>
+                      <div className="hidden group-hover:flex items-center gap-0.5 ml-1">
+                        <button
+                          onClick={() => handleEditar(meta)}
+                          className="p-1 text-gray-400 hover:text-gray-600 rounded transition"
+                        >
+                          <Pencil size={12} />
+                        </button>
+                        <button
+                          onClick={() => onExcluir(meta.id)}
+                          className="p-1 text-gray-400 hover:text-red-500 rounded transition"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${percentual}%`,
+                        backgroundColor: meta.cor,
+                      }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-xs text-gray-400 mt-1">
+                    <span>R$ {meta.valor_acumulado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} acumulado</span>
+                    <span>{Math.round(percentual)}%</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <MetaModal
+        aberto={modalAberto}
+        onFechar={handleFecharModal}
+        onSalvar={handleSalvar}
+        metaEditar={metaEditar}
+      />
+    </>
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\hooks\useCalendario.ts =====
+'use client'
+
+import { useState, useMemo } from 'react'
+import { Configuracao, Conta, ExcecaoCalendario, RegistroDiario } from '@/lib/types'
+import {
+  calcularMetaConta,
+  gerarDiasDoMes,
+  MetaConta,
+  DiaCalendario,
+} from '@/lib/calculations/metaDiaria'
+
+interface UseCalendarioProps {
+  config: Configuracao | null
+  contas: Conta[]
+  excecoes: ExcecaoCalendario[]
+  registros: RegistroDiario[]
+}
+
+export function useCalendario({ config, contas, excecoes, registros }: UseCalendarioProps) {
+  const hoje = new Date()
+  const [ano, setAno] = useState(hoje.getFullYear())
+  const [mes, setMes] = useState(hoje.getMonth() + 1)
+
+  function irParaMesAnterior() {
+    if (mes === 1) { setAno(a => a - 1); setMes(12) }
+    else setMes(m => m - 1)
+  }
+
+  function irParaProximoMes() {
+    if (mes === 12) { setAno(a => a + 1); setMes(1) }
+    else setMes(m => m + 1)
+  }
+
+  function irParaHoje() {
+    setAno(hoje.getFullYear())
+    setMes(hoje.getMonth() + 1)
+  }
+
+  // Calcula metas de cada conta para o mês atual
+const metaContas: MetaConta[] = useMemo(() => {
+  if (!config) return []
+  return contas
+    .filter(c => c.ativa)
+    .flatMap(c => calcularMetaConta(c, ano, mes, config, excecoes))
+}, [config, contas, excecoes, ano, mes])
+
+  // Gera os dias do mês com todas as informações
+  const dias: DiaCalendario[] = useMemo(() => {
+    if (!config) return []
+    return gerarDiasDoMes(ano, mes, config, excecoes, metaContas)
+  }, [config, excecoes, metaContas, ano, mes])
+
+  // Enriquece os dias com dados reais dos registros
+  const diasComRegistros = useMemo(() => {
+    return dias.map(dia => {
+      const registro = registros.find(r => r.data === dia.iso)
+      return { ...dia, registro }
+    })
+  }, [dias, registros])
+
+  // Resumo do mês
+  const resumo = useMemo(() => {
+    const metaTotal = metaContas.reduce((acc, m) => acc + m.totalMeta, 0)
+    const acumulado = registros
+      .filter(r => {
+        const [a, m] = r.data.split('-').map(Number)
+        return a === ano && m === mes && r.saldo > 0
+      })
+      .reduce((acc, r) => acc + r.saldo, 0)
+    const faltam = Math.max(0, metaTotal - acumulado)
+    const diasUteisRestantes = diasComRegistros.filter(
+      d => d.isDiaUtil && d.isFuturo
+    ).length
+    const metaPorDiaRestante = diasUteisRestantes > 0 ? faltam / diasUteisRestantes : 0
+
+    return { metaTotal, acumulado, faltam, diasUteisRestantes, metaPorDiaRestante }
+  }, [metaContas, registros, ano, mes, diasComRegistros])
+
+  // Dias da semana para o cabeçalho (começa na segunda)
+  const diasSemanaHeader = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
+
+  // Quantos dias em branco antes do dia 1 (segunda = 0)
+  const offsetInicio = useMemo(() => {
+    const primeiroDia = new Date(ano, mes - 1, 1).getDay() // 0=dom
+    return primeiroDia === 0 ? 6 : primeiroDia - 1 // converte para seg=0
+  }, [ano, mes])
+
+  const nomeMes = useMemo(() => {
+    const nomes = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
+                   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
+    return nomes[mes - 1]
+  }, [mes])
+
+  return {
+    ano,
+    mes,
+    nomeMes,
+    dias: diasComRegistros,
+    diasSemanaHeader,
+    offsetInicio,
+    metaContas,
+    resumo,
+    irParaMesAnterior,
+    irParaProximoMes,
+    irParaHoje,
+  }
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\hooks\useConfiguracoes.ts =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Configuracao, DiaSemana } from '@/lib/types'
+
+const defaultConfig: Omit<Configuracao, 'id' | 'user_id' | 'created_at' | 'updated_at'> = {
+  dias_trabalho: ['qui', 'sex', 'sab', 'dom', 'seg'],
+  dias_folga: ['ter', 'qua'],
+  reserva_diaria: 0,
+}
+
+export function useConfiguracoes() {
+  const [config, setConfig] = useState<Configuracao | null>(null)
+  const [carregando, setCarregando] = useState(true)
+
+  async function carregar() {
+    const supabase = createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+
+    const { data } = await supabase
+      .from('configuracoes')
+      .select('*')
+      .eq('user_id', user.id)
+      .single()
+
+    if (data) {
+      setConfig(data)
+    } else {
+      const { data: nova } = await supabase
+        .from('configuracoes')
+        .insert({ ...defaultConfig, user_id: user.id })
+        .select()
+        .single()
+      if (nova) setConfig(nova)
+    }
+    setCarregando(false)
+  }
+
+  async function salvar(campos: Partial<Omit<Configuracao, 'id' | 'user_id' | 'created_at'>>) {
+    const supabase = createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user || !config) return
+
+    const { data, error } = await supabase
+      .from('configuracoes')
+      .update({ ...campos, updated_at: new Date().toISOString() })
+      .eq('user_id', user.id)
+      .select()
+      .single()
+
+    if (!error && data) setConfig(data)
+  }
+
+  function isDiaTrabalho(diaSemana: DiaSemana): boolean {
+    return config?.dias_trabalho.includes(diaSemana) ?? false
+  }
+
+  useEffect(() => {
+    carregar()
+  }, [])
+
+  return { config, carregando, salvar, isDiaTrabalho }
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\hooks\useContas.ts =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Conta } from '@/lib/types'
+
+export function useContas() {
+  const [contas, setContas] = useState<Conta[]>([])
+  const [carregando, setCarregando] = useState(true)
+
+  async function carregar() {
+    const supabase = createClient()
+    const { data } = await supabase
+      .from('contas')
+      .select('*')
+      .eq('ativa', true)
+      .order('prioridade', { ascending: true })
+
+    if (data) setContas(data)
+    setCarregando(false)
+  }
+
+  async function criar(conta: Omit<Conta, 'id' | 'user_id' | 'created_at'>) {
+    const supabase = createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+
+    // Nova conta vai para o fim da lista (prioridade = maior atual + 1)
+    const maxPrioridade = contas.length > 0 ? Math.max(...contas.map(c => c.prioridade ?? 0)) : 0
+
+    const { data, error } = await supabase
+      .from('contas')
+      .insert({ ...conta, user_id: user.id, prioridade: maxPrioridade + 1 })
+      .select()
+      .single()
+
+    if (!error && data) {
+      setContas(prev => [...prev, data].sort((a, b) => (a.prioridade ?? 0) - (b.prioridade ?? 0)))
+    }
+  }
+
+  async function atualizar(id: string, campos: Partial<Conta>) {
+    const supabase = createClient()
+    const { data, error } = await supabase
+      .from('contas')
+      .update(campos)
+      .eq('id', id)
+      .select()
+      .single()
+
+    if (!error && data) {
+      setContas(prev => prev.map(c => c.id === id ? data : c))
+    }
+  }
+
+  async function reordenar(contasReordenadas: Conta[]) {
+    // Atualiza estado local imediatamente para UI responsiva
+    setContas(contasReordenadas)
+
+    // Persiste no Supabase em paralelo
+    const supabase = createClient()
+    await Promise.all(
+      contasReordenadas.map((c, i) =>
+        supabase
+          .from('contas')
+          .update({ prioridade: i + 1 })
+          .eq('id', c.id)
+      )
+    )
+  }
+
+  async function excluir(id: string) {
+    const supabase = createClient()
+    const { error } = await supabase
+      .from('contas')
+      .update({ ativa: false })
+      .eq('id', id)
+
+    if (!error) {
+      setContas(prev => prev.filter(c => c.id !== id))
+    }
+  }
+
+  useEffect(() => {
+    carregar()
+  }, [])
+
+  return { contas, carregando, criar, atualizar, reordenar, excluir }
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\hooks\useDividas.ts =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Divida } from '@/lib/types'
+
+export function useDividas() {
+  const [dividas, setDividas] = useState<Divida[]>([])
+  const [carregando, setCarregando] = useState(true)
+
+  async function carregar() {
+    const supabase = createClient()
+    const { data } = await supabase
+      .from('dividas')
+      .select('*')
+      .order('ordem_quitacao', { ascending: true })
+
+    if (data) setDividas(data)
+    setCarregando(false)
+  }
+
+  async function criar(divida: Omit<Divida, 'id' | 'user_id' | 'created_at' | 'updated_at'>) {
+    const supabase = createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+
+    const { data, error } = await supabase
+      .from('dividas')
+      .insert({ ...divida, user_id: user.id })
+      .select()
+      .single()
+
+    if (!error && data) {
+      setDividas(prev => [...prev, data].sort((a, b) => a.valor_total - b.valor_total))
+    }
+  }
+
+  async function atualizar(id: string, campos: Partial<Divida>) {
+    const supabase = createClient()
+    const { data, error } = await supabase
+      .from('dividas')
+      .update({ ...campos, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .select()
+      .single()
+
+    if (!error && data) {
+      setDividas(prev => prev.map(d => d.id === id ? data : d))
+    }
+  }
+
+  async function excluir(id: string) {
+    const supabase = createClient()
+    const { error } = await supabase
+      .from('dividas')
+      .delete()
+      .eq('id', id)
+
+    if (!error) {
+      setDividas(prev => prev.filter(d => d.id !== id))
+    }
+  }
+
+  useEffect(() => {
+    carregar()
+  }, [])
+
+  return { dividas, carregando, criar, atualizar, excluir }
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\hooks\useMetas.ts =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Meta } from '@/lib/types'
+
+export function useMetas() {
+  const [metas, setMetas] = useState<Meta[]>([])
+  const [carregando, setCarregando] = useState(true)
+
+  async function carregar() {
+    const supabase = createClient()
+    const { data } = await supabase
+      .from('metas')
+      .select('*')
+      .eq('ativa', true)
+      .order('prazo', { ascending: true })
+
+    if (data) setMetas(data)
+    setCarregando(false)
+  }
+
+  async function criar(meta: Omit<Meta, 'id' | 'user_id' | 'created_at' | 'updated_at'>) {
+    const supabase = createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+
+    const { data, error } = await supabase
+      .from('metas')
+      .insert({ ...meta, user_id: user.id })
+      .select()
+      .single()
+
+    if (!error && data) {
+      setMetas(prev => [...prev, data])
+    }
+  }
+
+  async function atualizar(id: string, campos: Partial<Meta>) {
+    const supabase = createClient()
+    const { data, error } = await supabase
+      .from('metas')
+      .update({ ...campos, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .select()
+      .single()
+
+    if (!error && data) {
+      setMetas(prev => prev.map(m => m.id === id ? data : m))
+    }
+  }
+
+  async function excluir(id: string) {
+    const supabase = createClient()
+    const { error } = await supabase
+      .from('metas')
+      .update({ ativa: false })
+      .eq('id', id)
+
+    if (!error) {
+      setMetas(prev => prev.filter(m => m.id !== id))
+    }
+  }
+
+  useEffect(() => {
+    carregar()
+  }, [])
+
+  return { metas, carregando, criar, atualizar, excluir }
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\hooks\useRegistrosDiarios.ts =====
+'use client'
+
+import { useState, useEffect } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { RegistroDiario } from '@/lib/types'
+
+export function useRegistrosDiarios() {
+  const [registros, setRegistros] = useState<RegistroDiario[]>([])
+  const [carregando, setCarregando] = useState(true)
+
+  async function carregar() {
+    const supabase = createClient()
+    const { data } = await supabase
+      .from('registros_diarios')
+      .select('*')
+      .order('data', { ascending: false })
+
+    if (data) setRegistros(data)
+    setCarregando(false)
+  }
+
+  async function salvarRegistro(
+    campos: Omit<RegistroDiario, 'id' | 'user_id' | 'created_at' | 'updated_at'>
+  ): Promise<boolean> {
+    const supabase = createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return false
+
+    // Verifica se já existe registro para essa data
+    const existente = registros.find(r => r.data === campos.data)
+
+    if (existente) {
+      const { data, error } = await supabase
+        .from('registros_diarios')
+        .update({ ...campos, updated_at: new Date().toISOString() })
+        .eq('id', existente.id)
+        .select()
+        .single()
+
+      if (!error && data) {
+        setRegistros(prev => prev.map(r => r.id === existente.id ? data : r))
+        return true
+      }
+    } else {
+      const { data, error } = await supabase
+        .from('registros_diarios')
+        .insert({ ...campos, user_id: user.id })
+        .select()
+        .single()
+
+      if (!error && data) {
+        setRegistros(prev => [data, ...prev])
+        return true
+      }
+    }
+
+    return false
+  }
+
+  function getRegistroPorData(data: string): RegistroDiario | undefined {
+    return registros.find(r => r.data === data)
+  }
+
+  useEffect(() => {
+    carregar()
+  }, [])
+
+  return { registros, carregando, salvarRegistro, getRegistroPorData }
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\lib\calculations\metaDiaria.ts =====
+import { Configuracao, Conta, ExcecaoCalendario } from '@/lib/types'
+
+export type DiaSemanaStr = 'seg' | 'ter' | 'qua' | 'qui' | 'sex' | 'sab' | 'dom'
+
+export function getDiaSemana(date: Date): DiaSemanaStr {
+  const map: DiaSemanaStr[] = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab']
+  return map[date.getDay()]
+}
+
+export function toISO(date: Date): string {
+  return date.toISOString().split('T')[0]
+}
+
+export function fromISO(iso: string): Date {
+  const [ano, mes, dia] = iso.split('-').map(Number)
+  return new Date(ano, mes - 1, dia)
+}
+
+export function isDiaUtil(
+  date: Date,
+  config: Configuracao,
+  excecoes: ExcecaoCalendario[]
+): boolean {
+  const iso = toISO(date)
+  const excecao = excecoes.find(e => e.data === iso)
+  if (excecao) return excecao.tipo === 'trabalho'
+  const diaSemana = getDiaSemana(date)
+  return config.dias_trabalho.includes(diaSemana)
+}
+
+export function getDiasUteis(
+  inicio: Date,
+  fim: Date,
+  config: Configuracao,
+  excecoes: ExcecaoCalendario[]
+): Date[] {
+  const dias: Date[] = []
+  const atual = new Date(inicio)
+  while (atual <= fim) {
+    if (isDiaUtil(atual, config, excecoes)) {
+      dias.push(new Date(atual))
+    }
+    atual.setDate(atual.getDate() + 1)
+  }
+  return dias
+}
+
+export interface MetaConta {
+  conta: Conta
+  vencimento: Date
+  inicioAcumulo: Date
+  fimAcumulo: Date
+  diasUteis: Date[]
+  metaPorDia: number
+  totalMeta: number
+}
+
+// Calcula um período de acúmulo para uma data de vencimento específica
+function calcularPeriodo(
+  conta: Conta,
+  vencimento: Date,
+  ano: number,
+  mes: number,
+  config: Configuracao,
+  excecoes: ExcecaoCalendario[]
+): MetaConta | null {
+  // Início = dia seguinte ao vencimento anterior (mesmo dia do mês, mês anterior)
+  const vencimentoAnterior = new Date(vencimento)
+  vencimentoAnterior.setMonth(vencimentoAnterior.getMonth() - 1)
+
+  const inicioAcumulo = new Date(vencimentoAnterior)
+  inicioAcumulo.setDate(inicioAcumulo.getDate() + 1)
+
+  // Fim = dia anterior ao vencimento
+  const fimAcumulo = new Date(vencimento)
+  fimAcumulo.setDate(fimAcumulo.getDate() - 1)
+
+  // Total de dias úteis no período completo
+  const diasUteisTotais = getDiasUteis(inicioAcumulo, fimAcumulo, config, excecoes)
+  if (diasUteisTotais.length === 0) return null
+
+  const metaPorDia = conta.valor / diasUteisTotais.length
+
+  // Filtra só os dias que pertencem ao mês exibido
+  const inicioDomes = new Date(ano, mes - 1, 1)
+  const fimDomes = new Date(ano, mes, 0)
+  const diasUteisNoMes = diasUteisTotais.filter(d => d >= inicioDomes && d <= fimDomes)
+
+  if (diasUteisNoMes.length === 0) return null
+
+  return {
+    conta,
+    vencimento,
+    inicioAcumulo,
+    fimAcumulo,
+    diasUteis: diasUteisNoMes,
+    metaPorDia,
+    totalMeta: conta.valor,
+  }
+}
+
+export function calcularMetaConta(
+  conta: Conta,
+  ano: number,
+  mes: number,
+  config: Configuracao,
+  excecoes: ExcecaoCalendario[]
+): MetaConta[] {
+  if (conta.tipo === 'recorrente' && conta.dia_vencimento) {
+    const resultados: MetaConta[] = []
+
+    // Período 1: vencimento no mês atual
+    // Ex: março/2026 com vencimento dia 7 → acumula 8/fev até 6/mar
+    const venc1 = new Date(ano, mes - 1, conta.dia_vencimento)
+    const periodo1 = calcularPeriodo(conta, venc1, ano, mes, config, excecoes)
+    if (periodo1) resultados.push(periodo1)
+
+    // Período 2: vencimento no próximo mês
+    // Ex: março/2026 com vencimento dia 7 → acumula 8/mar até 6/abr
+    const venc2 = new Date(ano, mes, conta.dia_vencimento)
+    const periodo2 = calcularPeriodo(conta, venc2, ano, mes, config, excecoes)
+    if (periodo2) resultados.push(periodo2)
+
+    return resultados
+  }
+
+  if ((conta.tipo === 'parcelada' || conta.tipo === 'unica') && conta.data_vencimento) {
+    const vencimento = fromISO(conta.data_vencimento)
+
+    const inicioAcumulo = new Date(vencimento)
+    inicioAcumulo.setDate(inicioAcumulo.getDate() - 30)
+
+    const fimAcumulo = new Date(vencimento)
+    fimAcumulo.setDate(fimAcumulo.getDate() - 1)
+
+    const diasUteisTotais = getDiasUteis(inicioAcumulo, fimAcumulo, config, excecoes)
+    if (diasUteisTotais.length === 0) return []
+
+    const metaPorDia = conta.valor / diasUteisTotais.length
+
+    const inicioDomes = new Date(ano, mes - 1, 1)
+    const fimDomes = new Date(ano, mes, 0)
+    const diasUteisNoMes = diasUteisTotais.filter(d => d >= inicioDomes && d <= fimDomes)
+
+    if (diasUteisNoMes.length === 0) return []
+
+    return [{
+      conta,
+      vencimento,
+      inicioAcumulo,
+      fimAcumulo,
+      diasUteis: diasUteisNoMes,
+      metaPorDia,
+      totalMeta: conta.valor,
+    }]
+  }
+
+  return []
+}
+
+export function getMetaDoDia(date: Date, metas: MetaConta[]): number {
+  return metas
+    .filter(m => m.diasUteis.some(d => toISO(d) === toISO(date)))
+    .reduce((acc, m) => acc + m.metaPorDia, 0)
+}
+
+export function getContasDoDia(date: Date, metas: MetaConta[]): MetaConta[] {
+  return metas.filter(m => m.diasUteis.some(d => toISO(d) === toISO(date)))
+}
+
+export interface DiaCalendario {
+  date: Date
+  iso: string
+  isHoje: boolean
+  isPassado: boolean
+  isFuturo: boolean
+  isDiaUtil: boolean
+  metaTotal: number
+  contasDoDia: MetaConta[]
+}
+
+export function gerarDiasDoMes(
+  ano: number,
+  mes: number,
+  config: Configuracao,
+  excecoes: ExcecaoCalendario[],
+  metaContas: MetaConta[]
+): DiaCalendario[] {
+  const hoje = new Date()
+  hoje.setHours(0, 0, 0, 0)
+
+  const totalDias = new Date(ano, mes, 0).getDate()
+  const dias: DiaCalendario[] = []
+
+  for (let d = 1; d <= totalDias; d++) {
+    const date = new Date(ano, mes - 1, d)
+    const iso = toISO(date)
+    const util = isDiaUtil(date, config, excecoes)
+
+    dias.push({
+      date,
+      iso,
+      isHoje: toISO(hoje) === iso,
+      isPassado: date < hoje,
+      isFuturo: date > hoje,
+      isDiaUtil: util,
+      metaTotal: util ? getMetaDoDia(date, metaContas) : 0,
+      contasDoDia: util ? getContasDoDia(date, metaContas) : [],
+    })
+  }
+
+  return dias
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\lib\supabase\client.ts =====
+import { createBrowserClient } from '@supabase/ssr'
+
+export function createClient() {
+  return createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\lib\supabase\server.ts =====
+import { createServerClient } from '@supabase/ssr'
+import { cookies } from 'next/headers'
+
+export async function createClient() {
+  const cookieStore = await cookies()
+
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll()
+        },
+        setAll(cookiesToSet) {
+          try {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              cookieStore.set(name, value, options)
+            )
+          } catch {}
+        },
+      },
+    }
+  )
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\lib\types\index.ts =====
+export type DiaSemana = 'seg' | 'ter' | 'qua' | 'qui' | 'sex' | 'sab' | 'dom'
+export type TipoConta = 'recorrente' | 'parcelada' | 'unica'
+export type TipoExcecao = 'trabalho' | 'folga'
+export type Plataforma = 'uber' | '99' | 'indriver' | 'outra'
+
+export interface Profile {
+  id: string
+  nome: string
+  created_at: string
+}
+
+export interface Configuracao {
+  id: string
+  user_id: string
+  dias_trabalho: DiaSemana[]
+  dias_folga: DiaSemana[]
+  reserva_diaria: number
+  created_at: string
+  updated_at: string
+}
+
+export interface Conta {
+  id: string
+  user_id: string
+  nome: string
+  valor: number
+  tipo: TipoConta
+  dia_vencimento?: number
+  data_vencimento?: string
+  num_parcelas?: number
+  parcela_atual?: number
+  prioridade: number
+  cor?: string
+  ativa: boolean
+  created_at: string
+}
+
+export interface Divida {
+  id: string
+  user_id: string
+  nome_credor: string
+  valor_total: number
+  valor_acumulado: number
+  ordem_quitacao: number
+  created_at: string
+  updated_at: string
+}
+
+export interface Meta {
+  id: string
+  user_id: string
+  nome: string
+  valor_alvo: number
+  valor_acumulado: number
+  prazo: string
+  cor: string
+  ativa: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface RegistroDiario {
+  id: string
+  user_id: string
+  data: string
+  valor_recebido: number
+  plataformas: Plataforma[]
+  gasto_combustivel: number
+  outros_gastos: number
+  observacoes?: string
+  saldo: number
+  created_at: string
+  updated_at: string
+}
+
+export interface Abastecimento {
+  id: string
+  user_id: string
+  registro_diario_id: string
+  data: string
+  litros: number
+  valor_total: number
+  preco_por_litro: number
+  posto?: string
+  created_at: string
+}
+
+export interface ExcecaoCalendario {
+  id: string
+  user_id: string
+  data: string
+  tipo: TipoExcecao
+  motivo?: string
+  created_at: string
+}
+
+export interface OutroGasto {
+  descricao: string
+  valor: number
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\middleware.ts =====
+import { createServerClient } from '@supabase/ssr'
+import { NextResponse, type NextRequest } from 'next/server'
+
+export async function middleware(request: NextRequest) {
+  let supabaseResponse = NextResponse.next({
+    request,
+  })
+
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll()
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value }) =>
+            request.cookies.set(name, value)
+          )
+          supabaseResponse = NextResponse.next({
+            request,
+          })
+          cookiesToSet.forEach(({ name, value, options }) =>
+            supabaseResponse.cookies.set(name, value, options)
+          )
+        },
+      },
+    }
+  )
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  const isLoginPage = request.nextUrl.pathname === '/login'
+
+  if (!user && !isLoginPage) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    return NextResponse.redirect(url)
+  }
+
+  if (user && isLoginPage) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/'
+    return NextResponse.redirect(url)
+  }
+
+  return supabaseResponse
+}
+
+export const config = {
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+  ],
+}
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\next-env.d.ts =====
+/// <reference types="next" />
+/// <reference types="next/image-types/global" />
+
+// NOTE: This file should not be edited
+// see https://nextjs.org/docs/app/building-your-application/configuring/typescript for more information.
+===== C:\Users\Eliezer\Desktop\Motorista App\rota-do-dia\tailwind.config.ts =====
+import type { Config } from "tailwindcss";
+
+const config: Config = {
+  content: [
+    "./pages/**/*.{js,ts,jsx,tsx,mdx}",
+    "./components/**/*.{js,ts,jsx,tsx,mdx}",
+    "./app/**/*.{js,ts,jsx,tsx,mdx}",
+  ],
+  theme: {
+    extend: {
+      colors: {
+        background: "var(--background)",
+        foreground: "var(--foreground)",
+      },
+    },
+  },
+  plugins: [],
+};
+export default config;
