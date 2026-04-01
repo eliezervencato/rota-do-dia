@@ -67,6 +67,7 @@ export default function ContaModal({
       num_parcelas: tipo === "parcelada" ? parseInt(numParcelas) : undefined,
       parcela_atual: tipo === "parcelada" ? parseInt(parcelaAtual) : undefined,
       cor: corSelecionada,
+      prioridade: 0, 
       ativa: true,
     });
     onFechar();
